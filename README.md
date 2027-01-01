@@ -1,4 +1,4 @@
-![banner](https://raw.githubusercontent.com/0hex01/terminal9/main/.github/banner2.svg)
+![banner](.github/banner.svg)
 
 # 9notepad
 
@@ -48,4 +48,4 @@ Created by 0hex01.
 </pre>
 </div>
 
-![banner](https://raw.githubusercontent.com/0hex01/terminal9/main/.github/banner2.svg)
+![banner](.github/banner.svg)
