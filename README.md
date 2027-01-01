@@ -37,3 +37,11 @@ or install the deb:
     sudo apt install ./terminal9-9notepad-plugin_1.0-1_amd64.deb
 
 Created by 0hex01.
+
+```text
+© Michael McClure
+
++-+-+-+-+-+-+-+-+ +-+-+-+-+-+
+|M|I|C|H|A|E|L| |M|c|C|L|U|R|E|
++-+-+-+-+-+-+-+-+ +-+-+-+-+-+
+```
