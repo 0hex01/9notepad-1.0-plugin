@@ -1,0 +1,16 @@
+{
+  "name": "@0hex01/9notepad-plugin",
+  "version": "1.0.0",
+  "description": "Text-editor window for Terminal9 (pane on top, editor below)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0hex01/9notepad-1.0-plugin.git"
+  },
+  "scripts": {
+    "test": "make check"
+  },
+  "files": [
+    "terminal9-9notepad-plugin_1.0-1_amd64.deb"
+  ]
+}

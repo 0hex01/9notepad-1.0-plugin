@@ -1,0 +1,6 @@
+terminal9-plugin-cleanup-v1
+# 9notepad 1.0-1
+file 9notepad-native.so
+file 9notepad-native.cpp
+file terminal9-native-plugin.h
+glob 9notepad-*

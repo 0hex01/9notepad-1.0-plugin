@@ -1,0 +1,35 @@
+#!/bin/bash
+# Build terminal9-9notepad-plugin_1.0-1_amd64.deb — payload lands in
+# /usr/lib/terminal9-plugins/; lifecycle is terminal9-plugin-maint's job.
+set -euo pipefail
+cd "$(dirname "$0")"
+PKG=terminal9-9notepad-plugin
+VER=1.0-1
+WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+P=$WORK/$PKG/usr/lib/terminal9-plugins/$PKG
+mkdir -p "$P" "$WORK/$PKG/DEBIAN"
+
+while IFS='|' read -r src dest mode; do
+    [ -n "$src" ] || continue
+    install -m"$mode" "$src" "$P/$dest"
+done < files.list
+install -m644 files.list seeds.list stale-loaders "$P/"
+
+cat > "$WORK/$PKG/DEBIAN/control" <<EOM
+Package: $PKG
+Version: $VER
+Section: misc
+Priority: optional
+Architecture: amd64
+Depends: terminal9 (>= 3.9.30)
+Maintainer: 0hex01 <0hex01@primarymail.org>
+Description: Text-editor window for Terminal9 — pane on top, editor below. Created by 0hex01.
+EOM
+printf '#!/bin/sh\nexec /usr/libexec/terminal9-plugin-maint install %s\n' "$PKG" \
+    > "$WORK/$PKG/DEBIAN/postinst"
+printf '#!/bin/sh\ncase $1 in\nremove|purge) exec /usr/libexec/terminal9-plugin-maint remove %s ;;\nesac\n' "$PKG" \
+    > "$WORK/$PKG/DEBIAN/postrm"
+chmod 755 "$WORK/$PKG/DEBIAN/postinst" "$WORK/$PKG/DEBIAN/postrm"
+
+dpkg-deb --root-owner-group --build "$WORK/$PKG" "${PKG}_${VER}_amd64.deb"
+echo "built ${PKG}_${VER}_amd64.deb"
