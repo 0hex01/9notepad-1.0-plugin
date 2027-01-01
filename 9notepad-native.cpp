@@ -1044,7 +1044,16 @@ static GtkWidget *create_widget(const Terminal9NativeHostV1 *host,
     // Terminal9 window keys — the host skips its own handler on
     // TERMINAL9_WINDOW_PLUGIN windows, so this window dispatches the same
     // (rebindable) set itself; user overrides in shortcuts.conf apply.
-    g_signal_connect(window, "key-press-event",
+    // Connect on our own root widget (clientweb pattern): the handler sits
+    // in the child->toplevel propagation path. Also connect directly on the
+    // VTE — its class handler consumes accelerator-looking keys (returns
+    // TRUE) before they can bubble up, so the widget-level hook must run
+    // first (key-press-event is RUN_LAST: instance handlers precede the
+    // class default). Returning TRUE on a matched key stops it reaching
+    // the pty.
+    g_signal_connect(paned, "key-press-event",
+                     G_CALLBACK(on_window_key), a);
+    g_signal_connect(a->vte, "key-press-event",
                      G_CALLBACK(on_window_key), a);
 
     // bottom: editor menubar + search bar + editor + status
