@@ -38,4 +38,8 @@ or install the deb:
 
 Created by 0hex01.
 
-© Michael McClure
+```text
++-+-+-+-+-+-+-+-+ +-+-+-+-+-+© 
+|M|I|C|H|A|E|L| |M|c|C|L|U|R|E|
+ +-+-+-+-+-+-+-+-+ +-+-+-+-+-+
+```
