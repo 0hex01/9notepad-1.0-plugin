@@ -958,6 +958,14 @@ static GtkWidget *create_widget(const Terminal9NativeHostV1 *host,
     set_vte_palette(a);
     install_theme(a);
     gtk_paned_pack1(GTK_PANED(paned), a->vte, TRUE, FALSE);
+    // Pane shell `exit` ends the window — same contract clientweb has
+    // (close_tab -> destroy the owner window for the last tab).
+    g_signal_connect(a->vte, "child-exited",
+        G_CALLBACK(+[](VteTerminal *, gint, gpointer d) {
+            App *self = static_cast<App *>(d);
+            if (self->host->close_window)
+                self->host->close_window(self->window);
+        }), a);
 
     // bottom: editor menubar + search bar + editor + status
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
