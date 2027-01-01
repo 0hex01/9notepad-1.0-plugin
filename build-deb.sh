@@ -25,11 +25,34 @@ Depends: terminal9 (>= 3.9.30)
 Maintainer: 0hex01 <0hex01@primarymail.org>
 Description: Text-editor window for Terminal9 — pane on top, editor below. Created by 0hex01.
 EOM
-printf '#!/bin/sh\nexec /usr/libexec/terminal9-plugin-maint install %s\n' "$PKG" \
-    > "$WORK/$PKG/DEBIAN/postinst"
-printf '#!/bin/sh\ncase $1 in\nremove|purge) exec /usr/libexec/terminal9-plugin-maint remove %s ;;\nesac\n' "$PKG" \
-    > "$WORK/$PKG/DEBIAN/postrm"
+# Register in terminal9's plugin-packages registry so `plugin 9notepad.bash`
+# routes through `apt install` for managed upgrades. The registry is owned
+# by the terminal9 package and is rewritten when terminal9 upgrades, so the
+# trigger re-runs this postinst and the entry is re-appended (grep-guarded).
+cat > "$WORK/$PKG/DEBIAN/postinst" <<EOM
+#!/bin/sh
+/usr/libexec/terminal9-plugin-maint install $PKG || exit \$?
+REG=/usr/share/terminal9/plugin-packages
+if [ -f "\$REG" ] && ! grep -qF "$PKG" "\$REG"; then
+    printf '9notepad.bash\t$PKG\n' >> "\$REG"
+fi
+exit 0
+EOM
+cat > "$WORK/$PKG/DEBIAN/postrm" <<EOM
+#!/bin/sh
+case \$1 in
+remove|purge)
+    /usr/libexec/terminal9-plugin-maint remove $PKG
+    REG=/usr/share/terminal9/plugin-packages
+    [ -f "\$REG" ] && sed -i '/^9notepad\\.bash[[:space:]]/d' "\$REG"
+    ;;
+esac
+exit 0
+EOM
+printf 'interest-noawait /usr/share/terminal9/plugin-packages\n' \
+    > "$WORK/$PKG/DEBIAN/triggers"
 chmod 755 "$WORK/$PKG/DEBIAN/postinst" "$WORK/$PKG/DEBIAN/postrm"
+chmod 644 "$WORK/$PKG/DEBIAN/triggers"
 
 dpkg-deb --root-owner-group --build "$WORK/$PKG" "${PKG}_${VER}_amd64.deb"
 echo "built ${PKG}_${VER}_amd64.deb"
