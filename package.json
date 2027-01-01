@@ -1,6 +1,6 @@
 {
   "name": "@0hex01/9notepad-plugin",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Text-editor window for Terminal9 (pane on top, editor below)",
   "license": "MIT",
   "repository": {
