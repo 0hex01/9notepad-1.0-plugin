@@ -181,3 +181,136 @@ static void t9_setup_window_controls(GtkWidget *window, GCallback maximize,
     g_signal_connect_object(window, "window-state-event", G_CALLBACK(t9_fullscreen_changed),
                             edge, (GConnectFlags)0);
 }
+
+// ------------------------------------------------------- t9 key bindings ---
+// Mirror of the host's rebindable shortcuts (terminal9-prefs.cpp). The host
+// skips its window-level key handler on TERMINAL9_WINDOW_PLUGIN windows, so a
+// plugin window must dispatch these itself — read the same
+// ~/.config/terminal9/shortcuts.conf so user rebinds apply here too.
+//
+// Usage:
+//   g_signal_connect(window, "key-press-event",
+//                    G_CALLBACK(on_t9_key), app);
+//   static gboolean on_t9_key(GtkWidget *, GdkEventKey *e, gpointer d) {
+//       switch (t9_shortcut_for_event(e)) {
+//       case T9_SC_QUIT_WINDOW: ... return TRUE;
+//       }
+//       return FALSE;
+//   }
+
+typedef enum {
+    T9_SC_NEW_TAB, T9_SC_NEW_WINDOW, T9_SC_CLOSE_PANE, T9_SC_QUIT_WINDOW,
+    T9_SC_SPLIT_H, T9_SC_SPLIT_V, T9_SC_FOCUS_PANES,
+    T9_SC_COPY, T9_SC_PASTE, T9_SC_CLOSE_CHILD, T9_SC_CLOSE_OTHER,
+    T9_SC_SELECT_TEXT,
+    T9_SC_ZOOM_IN, T9_SC_ZOOM_OUT, T9_SC_ZOOM_RESET,
+    T9_SC_PREFS, T9_SC_FULLSCREEN, T9_SC_ROLLUP,
+    T9_SC_COUNT
+} T9ShortcutIdx;
+
+typedef struct {
+    const char *id;
+    const char *def;
+    int arrow_group;
+    int def_any_mods;
+    guint key, key2;
+    GdkModifierType mods;
+    int any_mods;
+} T9ShortcutAction;
+
+static T9ShortcutAction t9_sc[T9_SC_COUNT] = {
+    {"new-tab",     "<Control><Shift>t", 0, 0, 0, 0, (GdkModifierType)0, 0},
+    {"new-window",  "<Control><Alt>n",   0, 0, 0, 0, (GdkModifierType)0, 0},
+    {"close-pane",  "<Control><Shift>w", 0, 0, 0, 0, (GdkModifierType)0, 0},
+    {"quit-window", "<Control><Shift>q", 0, 0, 0, 0, (GdkModifierType)0, 0},
+    {"split-h",     "<Control><Shift>o", 0, 0, 0, 0, (GdkModifierType)0, 0},
+    {"split-v",     "<Control><Shift>e", 0, 0, 0, 0, (GdkModifierType)0, 0},
+    {"focus-panes", "<Alt>Right",        1, 0, 0, 0, (GdkModifierType)0, 0},
+    {"copy",        "<Control><Shift>c", 0, 0, 0, 0, (GdkModifierType)0, 0},
+    {"paste",       "<Control><Shift>v", 0, 0, 0, 0, (GdkModifierType)0, 0},
+    {"close-child", "<Control><Shift>b", 0, 0, 0, 0, (GdkModifierType)0, 0},
+    {"close-other", "<Control><Shift>n", 0, 0, 0, 0, (GdkModifierType)0, 0},
+    {"select-text", "<Shift>Right",      1, 0, 0, 0, (GdkModifierType)0, 0},
+    {"zoom-in",     "<Control>equal",    0, 0, 0, 0, (GdkModifierType)0, 0},
+    {"zoom-out",    "<Control>minus",    0, 0, 0, 0, (GdkModifierType)0, 0},
+    {"zoom-reset",  "<Control>0",        0, 0, 0, 0, (GdkModifierType)0, 0},
+    {"prefs",       "<Control><Shift>p", 0, 0, 0, 0, (GdkModifierType)0, 0},
+    {"fullscreen",  "F11",               0, 1, 0, 0, (GdkModifierType)0, 0},
+    {"rollup",      "F12",               0, 0, 0, 0, (GdkModifierType)0, 0},
+};
+
+static void t9_shortcuts_reset(void)
+{
+    for (int i = 0; i < T9_SC_COUNT; i++) {
+        T9ShortcutAction *a = &t9_sc[i];
+        guint k = 0;
+        GdkModifierType m = (GdkModifierType)0;
+        gtk_accelerator_parse(a->def, &k, &m);
+        a->key = k;
+        a->key2 = i == T9_SC_ZOOM_IN ? GDK_KEY_plus : 0;
+        a->mods = m;
+        a->any_mods = a->def_any_mods;
+    }
+}
+
+static void t9_shortcuts_load(void)
+{
+    t9_shortcuts_reset();
+    gchar *path = g_build_filename(g_get_user_config_dir(), "terminal9",
+                                   "shortcuts.conf", NULL);
+    gchar *text = NULL;
+    if (!g_file_get_contents(path, &text, NULL, NULL)) {
+        g_free(path);
+        return;
+    }
+    g_free(path);
+    gchar **lines = g_strsplit(text, "\n", -1);
+    for (gchar **lp = lines; *lp; lp++) {
+        gchar *eq = strchr(*lp, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        const gchar *id = g_strstrip(*lp), *accel = g_strstrip(eq + 1);
+        for (int i = 0; i < T9_SC_COUNT; i++) {
+            T9ShortcutAction *a = &t9_sc[i];
+            if (strcmp(a->id, id)) continue;
+            guint k = 0;
+            GdkModifierType m = (GdkModifierType)0;
+            gtk_accelerator_parse(accel, &k, &m);
+            if (!k) break;
+            a->key = k;
+            a->key2 = 0;
+            a->mods = m;
+            a->any_mods = a->def_any_mods && !strcmp(accel, a->def);
+            break;
+        }
+    }
+    g_strfreev(lines);
+    g_free(text);
+}
+
+/* Host-equivalent dispatch: returns the T9_SC_* bound to the event or -1. */
+static int t9_shortcut_for_event(GdkEventKey *ev)
+{
+    static int loaded = 0;
+    if (!loaded) { loaded = 1; t9_shortcuts_load(); }
+    GdkModifierType mask = (GdkModifierType)(
+        ev->state & (GDK_CONTROL_MASK | GDK_SHIFT_MASK | GDK_MOD1_MASK));
+    for (int i = 0; i < T9_SC_COUNT; i++) {
+        const T9ShortcutAction *a = &t9_sc[i];
+        if (a->arrow_group) {
+            if (mask != a->mods) continue;
+            switch (ev->keyval) {
+            case GDK_KEY_Left: case GDK_KEY_Right:
+            case GDK_KEY_Up:   case GDK_KEY_Down:
+                return i;
+            }
+            continue;
+        }
+        if (!a->any_mods && mask != a->mods) continue;
+        guint k = gdk_keyval_to_upper(ev->keyval);
+        if (k == gdk_keyval_to_upper(a->key) ||
+            (a->key2 && k == gdk_keyval_to_upper(a->key2)))
+            return i;
+    }
+    return -1;
+}

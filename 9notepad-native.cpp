@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #include "terminal9-native-plugin.h"
+#include "terminal9-window-controls.h"
 
 namespace {
 
@@ -37,6 +38,7 @@ struct App {
     GtkWidget *view = nullptr;          // GtkTextView
     GtkTextBuffer *buffer = nullptr;
     GtkWidget *vte = nullptr;
+    GtkWidget *paned = nullptr;         // pane/editor split (rollup target)
     GtkWidget *status = nullptr;        // status label
     GtkWidget *search_bar = nullptr;
     GtkWidget *search_entry = nullptr;
@@ -934,6 +936,77 @@ static void on_buffer_changed(GtkTextBuffer *, App *a) {
     mark_dirty(a);
 }
 
+static gboolean on_window_key(GtkWidget *, GdkEventKey *e, gpointer d)
+{
+    App *self = static_cast<App *>(d);
+    const int sc = t9_shortcut_for_event(e);
+    const bool in_vte = gtk_widget_has_focus(self->vte);
+    switch (sc) {
+    case T9_SC_QUIT_WINDOW:
+    case T9_SC_CLOSE_PANE:      // single-pane window: both close it
+        if (self->host->close_window)
+            self->host->close_window(self->window);
+        return TRUE;
+    case T9_SC_NEW_TAB:         // a "tab" here is a fresh buffer
+        dispatch(self, "new");
+        return TRUE;
+    case T9_SC_NEW_WINDOW: {    // same env -> another notepad window
+        const gchar *bin = g_getenv("TERMINAL9_BIN");
+        if (!bin || !*bin || !g_file_test(bin, G_FILE_TEST_IS_EXECUTABLE))
+            bin = "/usr/bin/terminal9";
+        gchar *argv2[] = {const_cast<gchar *>(bin), nullptr};
+        g_spawn_async(nullptr, argv2, nullptr, G_SPAWN_DEFAULT,
+                      nullptr, nullptr, nullptr, nullptr);
+        return TRUE;
+    }
+    case T9_SC_COPY:
+        if (in_vte)
+            vte_terminal_copy_clipboard(VTE_TERMINAL(self->vte));
+        else
+            dispatch(self, "copy");
+        return TRUE;
+    case T9_SC_PASTE:
+        if (in_vte)
+            vte_terminal_paste_clipboard(VTE_TERMINAL(self->vte));
+        else
+            dispatch(self, "paste");
+        return TRUE;
+    case T9_SC_FOCUS_PANES:     // Alt+arrows swap pane <-> editor
+        gtk_widget_grab_focus(in_vte ? self->view : self->vte);
+        return TRUE;
+    case T9_SC_ZOOM_IN:
+    case T9_SC_ZOOM_OUT:
+    case T9_SC_ZOOM_RESET:
+        if (in_vte) {
+            gdouble s = vte_terminal_get_font_scale(VTE_TERMINAL(self->vte));
+            if (s <= 0) s = 1.0;
+            if (sc == T9_SC_ZOOM_IN) s *= 1.1;
+            else if (sc == T9_SC_ZOOM_OUT) s /= 1.1;
+            else s = 1.0;
+            vte_terminal_set_font_scale(VTE_TERMINAL(self->vte), s);
+        } else {
+            dispatch(self, sc == T9_SC_ZOOM_IN ? "zoom in"
+                           : sc == T9_SC_ZOOM_OUT ? "zoom out" : "zoom reset");
+        }
+        return TRUE;
+    case T9_SC_FULLSCREEN: {
+        GdkWindow *gw = gtk_widget_get_window(self->window);
+        if (gw && (gdk_window_get_state(gw) & GDK_WINDOW_STATE_FULLSCREEN))
+            gtk_window_unfullscreen(GTK_WINDOW(self->window));
+        else
+            gtk_window_fullscreen(GTK_WINDOW(self->window));
+        return TRUE;
+    }
+    case T9_SC_ROLLUP:          // collapse to just the window chrome
+        if (self->paned)
+            gtk_widget_set_visible(self->paned,
+                !gtk_widget_get_visible(self->paned));
+        return TRUE;
+    default:
+        return FALSE;           // splits/prefs/select/close-* n/a
+    }
+}
+
 static GtkWidget *create_widget(const Terminal9NativeHostV1 *host,
                                 GtkWidget *window,
                                 const gchar *initial_target,
@@ -950,6 +1023,7 @@ static GtkWidget *create_widget(const Terminal9NativeHostV1 *host,
     a->zoom = 1.0;
 
     GtkWidget *paned = gtk_paned_new(GTK_ORIENTATION_VERTICAL);
+    a->paned = paned;
     gtk_style_context_add_class(gtk_widget_get_style_context(paned),
                                 "t9np");
 
@@ -966,6 +1040,12 @@ static GtkWidget *create_widget(const Terminal9NativeHostV1 *host,
             if (self->host->close_window)
                 self->host->close_window(self->window);
         }), a);
+
+    // Terminal9 window keys — the host skips its own handler on
+    // TERMINAL9_WINDOW_PLUGIN windows, so this window dispatches the same
+    // (rebindable) set itself; user overrides in shortcuts.conf apply.
+    g_signal_connect(window, "key-press-event",
+                     G_CALLBACK(on_window_key), a);
 
     // bottom: editor menubar + search bar + editor + status
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
